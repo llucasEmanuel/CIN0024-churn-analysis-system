@@ -22,3 +22,6 @@ xgboost
 optuna
 plotly
 shap
+
+# Clustering (Miniprojeto 3)
+kmodes

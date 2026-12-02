@@ -6,6 +6,7 @@ Feito por: Cleber Lucas, Juliana Silva, Lucas Emanuel, Mauricio Andrey e Victór
 
 - **Miniprojeto 1 — Análise e Preparação dos Dados:** análise exploratória, limpeza e preparação da base.
 - **Miniprojeto 2 — Otimização Preditiva:** modelagem com Árvore de Decisão e XGBoost, com foco no recall da classe churn.
+- **Miniprojeto 3 — Clustering:** segmentação não supervisionada (sem o rótulo churn) com K-Means, K-Prototypes e DBSCAN.
 
 ## Conteúdo
 
@@ -14,6 +15,7 @@ Feito por: Cleber Lucas, Juliana Silva, Lucas Emanuel, Mauricio Andrey e Victór
 | [EDA.ipynb](notebooks/EDA.ipynb) | Análise exploratória, auditoria da qualidade e investigação das relações com churn. |
 | [preprocessing.ipynb](notebooks/preprocessing.ipynb) | Limpeza, padronização, criação de atributos, divisão treino/teste, imputação, diagnóstico de normalidade e codificação. |
 | [modeling.ipynb](notebooks/modeling.ipynb) | Métricas e baselines, Árvore de Decisão (pré × pós-poda, regras, importância), XGBoost (GridSearch × Optuna), overfitting, hipóteses da equipe e avaliação final no teste. |
+| [clustering.ipynb](notebooks/clustering.ipynb) | K-Means × K-Prototypes × DBSCAN: escolha de k por votação (Elbow, Silhouette, Calinski-Harabasz, Davies-Bouldin, BIC), variação de parâmetros, distâncias intra/inter-cluster, perfis e regras por Árvore de Decisão. |
 
 A análise utiliza a data-base **21/09/2026**, horizonte de churn até **20/11/2026** e histórico de chamados dos **90 dias anteriores, incluindo a data-base**. A grafia das categorias é padronizada em maiúsculas e sem acentos.
 
@@ -26,7 +28,7 @@ python -m pip install -r requirements.txt
 python -m jupyter notebook
 ```
 
-O arquivo original `data/base_churn_5000_VF2_aluno.csv` já está no repositório. Execute os notebooks nesta ordem, com as células em sequência: `EDA.ipynb` → `preprocessing.ipynb` → `modeling.ipynb`. No VS Code, selecione o ambiente virtual como kernel. O `modeling.ipynb` leva cerca de 10 minutos para rodar por completo (buscas de hiperparâmetros), e todos os resultados são reproduzíveis com a semente 42.
+O arquivo original `data/base_churn_5000_VF2_aluno.csv` já está no repositório. Execute os notebooks nesta ordem, com as células em sequência: `EDA.ipynb` → `preprocessing.ipynb` → `modeling.ipynb` → `clustering.ipynb`. No VS Code, selecione o ambiente virtual como kernel. O `modeling.ipynb` leva cerca de 10 minutos para rodar por completo (buscas de hiperparâmetros) e o `clustering.ipynb` cerca de 8 minutos. Todos os resultados são reproduzíveis com a semente 42.
 
 ## Dados preparados (Miniprojeto 1)
 
@@ -67,3 +69,31 @@ Na modelagem, o template é encadeado a cada modelo e reajustado dentro de cada 
 - Regra de maior risco: **contrato mensal, até 28 meses de casa e 3 ou mais chamados em 90 dias → 74,5% de churn** (média da base: 35,5%).
 - Fatores de risco: tipo de contrato, tempo de cliente, chamados recentes e atrasos. A forma de pagamento não contribui.
 - Hipóteses testadas sem ganho relevante: one-hot × ordinal, ausentes nativos, atributos derivados e XGBoost monotônico (mesmo desempenho, com coerência de negócio).
+
+## Clustering (Miniprojeto 3)
+
+**Protocolo:** o rótulo `churn` é removido antes de qualquer etapa. São usados os 4.990 clientes da base tratada, com as numéricas padronizadas (`StandardScaler`) e as categóricas em *one-hot* (K-Means/DBSCAN) ou como categorias (K-Prototypes). O `k` é escolhido pela maioria entre Elbow, Silhouette, Calinski-Harabasz, Davies-Bouldin e BIC. A taxa de churn por cluster só é consultada no fim, como leitura descritiva.
+
+| Solução | Grupos | Silhouette | Davies-Bouldin | Razão inter/intra | O que separa os grupos |
+|---|---|---|---|---|---|
+| K-Means (k=2, empate 2×5 decidido pela Silhouette) | 2 | 0,173 | 2,06 | 0,97 | Fibra óptica |
+| **K-Prototypes (k=5, maioria; γ=0,5)** | 5 | 0,151 | **1,72** | **1,32** | Atrasos, chamados, tempo de casa e mensalidade |
+| DBSCAN (eps=1,3, min_samples=10) | 9 + 7% ruído | 0,101 | 2,61 | 0,96 | Contrato × forma de pagamento |
+
+**Perfis do K-Prototypes** (churn consultado só depois do agrupamento):
+
+| Cluster | Clientes | Perfil | Churn |
+|---|---|---|---|
+| Muitos chamados | 863 | 3,9 chamados em 90 dias, clientes novos (17 meses), fibra | **59,4%** |
+| Inadimplentes | 878 | 2,4 atrasos em 6 meses, 76% contrato mensal | **49,4%** |
+| Fibra premium | 1.285 | mensalidade de R$ 98, poucos atrasos e chamados | 36,1% |
+| Básico sem fibra | 1.263 | mensalidade de R$ 65, poucos atrasos | 20,0% |
+| Veteranos | 701 | 53 meses de casa | 15,5% |
+
+**Principais conclusões:**
+
+- Os dados não têm grupos naturalmente bem separados (Silhouette de 0,10 a 0,20 e um contínuo no PCA), por isso os cinco critérios discordam.
+- O K-Prototypes forma os grupos mais compactos e separados e com os perfis mais úteis. O K-Means com k=5 reencontra os mesmos perfis (ARI 0,70), o que mostra que eles são robustos e que o `k` pesou mais que o algoritmo.
+- `gamma` ≥ 2 faz as categóricas dominarem o K-Prototypes e derruba a qualidade dos grupos.
+- O DBSCAN é muito sensível a `eps` (de 9 grupos para 1 entre 1,4 e 1,5) e, sem regiões densas nas numéricas, só separa as combinações de contrato × pagamento.
+- Os rótulos das três soluções estão em `data/processed/clusters.csv` e as figuras em `reports/figures/`.
